@@ -80,6 +80,7 @@ textarea.entry{width:100%;min-height:150px;border:1px solid var(--line);border-r
 .mini .mnum{position:absolute;top:3px;right:3px;width:18px;height:18px;border-radius:50%;background:var(--c,transparent);color:var(--t,var(--muted));border:1px solid var(--t,var(--muted));box-sizing:border-box;font-size:10px;font-weight:800;display:grid;place-items:center;z-index:2}
 .mini.none,.mini.miss{border-style:dashed;border-color:var(--muted);cursor:default}
 .mini.none{cursor:grab}
+.mini.arch{cursor:default}
 .mini .mmid{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-weight:700}
 .mini.picked{outline:3px solid var(--accent);outline-offset:2px}
 .mini.droptarget{outline:3px dashed var(--accent);outline-offset:2px}
@@ -373,7 +374,7 @@ function slotCard(l){var c=l.color,t=textOn(c);return'<div class="wcard" style="
 function miniCard(s){var sel=UI.pickSlot===s.no,num='<span class="mnum">'+s.no+'</span>';
   if(s.kind==="missing")return'<div class="mini miss">'+num+'<div class="mmid">Missing</div></div>';
   if(s.kind==="empty")return'<div class="mini none'+(sel?' picked':'')+'" data-act="slotPick" data-slot="'+s.no+'">'+num+'<div class="mmid">Empty</div></div>';
-  if(s.kind==="archive")return'<div class="mini'+(sel?' picked':'')+'" data-act="slotPick" data-slot="'+s.no+'" style="--c:var(--muted);--t:var(--bg)">'+num+'<div class="mh">Older lists</div>'+
+  if(s.kind==="archive")return'<div class="mini arch" style="--c:var(--muted);--t:var(--bg)">'+num+'<div class="mh">Older lists</div>'+
     (s.names||[]).map(function(x){return'<div class="mi"><i class="d" style="background:'+esc(x.c)+'"></i><span>'+esc(x.n)+'</span></div>'}).join("")+'</div>';
   return'<div class="mini'+(sel?' picked':'')+'" data-act="slotPick" data-slot="'+s.no+'" style="--c:'+esc(s.color)+';--t:'+textOn(s.color)+'">'+num+'<div class="mh">'+esc(s.name)+'</div>'+
     (s.items||[]).map(function(i){return'<div class="mi'+(i.d?' md':'')+'"><i class="'+(i.d?'on':'')+'"></i><span>'+esc(i.t)+'</span></div>'}).join("")+'</div>'}
@@ -382,12 +383,12 @@ function vWidgets(){var info;try{info=JSON.parse(Android.getWidgetInfo())}catch(
   var miss=info.slots.filter(function(s){return s.kind==="missing"});
   if(!info.expected){h+='<div class="empty">No slot widgets yet.<br>Long-press your home screen, tap Widgets, and add Tally Lists slots.</div>';return h}
   h+='<div class="wbox '+(miss.length?'warnbox':'okbox')+'"><b>'+info.found+' of '+info.expected+' slots placed</b><div>'+
-    (miss.length?(miss.length===1?'Slot '+miss[0].no+' is':'Slots '+miss.map(function(s){return s.no}).join(", ")+' are')+' missing. Add a slot widget to your home screen. It takes the lowest missing number, and its list comes back.':'Every slot is in place.')+'</div></div>';
+    (miss.length?(miss.length===1?'Slot '+miss[0].no+' is':'Slots '+miss.map(function(s){return s.no}).join(", ")+' are')+' missing. Add a slot widget to your home screen. It takes the lowest missing number.':'Every slot is in place.')+'</div></div>';
   h+='<div class="hint" style="margin-top:0">Press and hold a slot, then drag it onto another slot to swap them. Or tap one slot, then tap where it should go.</div>';
   h+='<div class="minigrid">'+info.slots.map(miniCard).join("")+'</div>';
   if(info.waiting.length){h+='<h2>Waiting for their slot</h2>'+info.waiting.map(function(w){return'<div class="mrow"><span class="dot" style="background:'+esc(w.color)+'"></span><div class="nm"><b>'+esc(w.name)+'</b><small>Belongs in slot '+w.home+'</small></div></div>'}).join("")}
   h+='<div class="tools" style="margin-top:14px"><button class="btn fill" data-act="restoreLayout">Restore layout</button><button class="btn" data-act="forgetMissing">Forget missing slots</button><button class="btn warn" data-act="startOver">Start over</button></div>';
-  h+='<div class="hint">Each list remembers its slot number. Place a slot widget again and the list returns to it. Start over forgets the memory, and lists refill the slots newest first.</div>';
+  h+='<div class="hint">Lists fill the slots from the first one with no gaps. When a list is deleted, hidden, or done, the ones behind it move forward. New lists go to slot 1. The last slot holds the older lists. Start over puts everything back in newest-first order.</div>';
   return h}
 
 function vHome(){if(window.Android)return vWidgets();var L=layout(),N=S.settings.slots,h='<div class="top"><button class="icon-btn" data-act="go" data-v="dash" aria-label="Back">'+IC.back+'</button><h1>Home screen slots</h1></div><div class="hint">A preview of what each blank widget shows on your phone.</div>';

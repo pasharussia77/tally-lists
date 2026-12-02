@@ -56,24 +56,32 @@ object Widgets {
         c.sendBroadcast(Intent(Store.ACTION_CHANGED).setPackage(c.packageName))
     }
 
-    /** Swap what two slots hold (a list, the archive, or nothing). */
+    /** Swap the lists in two slots. The "Older lists" slot always stays last. */
     fun moveSlot(c: Context, from: Int, to: Int) {
         if (from == to) return
         val placed = slotNumbers(c).values.sorted()
         if (from !in placed || to !in placed) return
         Store.plan(c, placed, true)
         val plan = Store.plan(c, placed, false)
-        val a = plan[from]
-        val b = plan[to]
+        val archSlot = plan.entries.firstOrNull { it.value.list == null }?.key ?: 0
+        if (from == archSlot || to == archSlot) return
+        val slots = placed.filter { it != archSlot }
+        val ordered = slots.mapNotNull { plan[it]?.list?.optString("id") }.toMutableList()
+        val fi = slots.indexOf(from)
+        var ti = slots.indexOf(to)
+        if (fi < 0 || fi >= ordered.size) return
+        if (ti >= ordered.size) ti = ordered.size - 1
+        java.util.Collections.swap(ordered, fi, ti)
         val mem = Store.memLoad(c)
-        val home = mem.optJSONObject("home") ?: JSONObject()
-        fun setSlot(s: Slot?, no: Int) {
-            if (s == null) return
-            if (s.list != null) home.put(s.list.optString("id"), no) else mem.put("archivePin", no)
+        val old = mem.optJSONArray("order")
+        val newOrder = JSONArray()
+        ordered.forEach { newOrder.put(it) }
+        if (old != null) for (i in 0 until old.length()) {
+            val id = old.optString(i)
+            if (id !in ordered) newOrder.put(id)
         }
-        setSlot(a, to)
-        setSlot(b, from)
-        mem.put("home", home)
+        mem.put("order", newOrder)
+        mem.remove("home")
         Store.memSave(c, mem)
         refresh(c)
     }
@@ -92,6 +100,7 @@ object Widgets {
         mem.remove("home")
         mem.remove("archive")
         mem.remove("archivePin")
+        mem.remove("order")
         mem.put("maxSeen", placed.maxOrNull() ?: 0)
         Store.memSave(c, mem)
         refresh(c)
@@ -142,16 +151,6 @@ object Widgets {
             slots.put(o)
         }
         val waiting = JSONArray()
-        val home = mem.optJSONObject("home") ?: JSONObject()
-        home.keys().forEach { id ->
-            val slot = home.optInt(id)
-            val l = byId[id]
-            if (l != null && slot in missing && l.optString("view", "auto") != "hidden") {
-                waiting.put(
-                    JSONObject().put("name", l.optString("name")).put("color", l.optString("color")).put("home", slot)
-                )
-            }
-        }
         return JSONObject()
             .put("slots", slots)
             .put("expected", expected)

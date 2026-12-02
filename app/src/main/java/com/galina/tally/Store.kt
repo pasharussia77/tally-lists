@@ -74,9 +74,30 @@ object Store {
         }
     }
 
+    /** Remembered display order of lists (newest-first by default, plus any manual swaps). */
+    private fun currentOrder(d: JSONObject, mem: JSONObject): List<String> {
+        val all = lists(d)
+        val existing = all.map { it.optString("id") }.toSet()
+        val ids = ArrayList<String>()
+        val arr = mem.optJSONArray("order")
+        if (arr != null) {
+            for (i in 0 until arr.length()) ids.add(arr.optString(i))
+        } else {
+            // Older builds remembered a home slot per list; turn that into an order.
+            val home = mem.optJSONObject("home")
+            if (home != null) {
+                val created = all.associate { it.optString("id") to it.optLong("created") }
+                home.keys().asSequence().toList()
+                    .sortedWith(compareBy<String>({ home.optInt(it) }, { -(created[it] ?: 0L) }))
+                    .forEach { ids.add(it) }
+            }
+        }
+        return ids.filter { it in existing }.distinct()
+    }
+
     /**
-     * Decides which list sits in which slot number. Every list remembers its home slot,
-     * so it returns there when that slot widget is placed again.
+     * Lists always fill the first slots with no gaps, in their remembered order.
+     * A brand-new list goes to the front. The "Older lists" slot is always the last slot.
      */
     fun plan(c: Context, slotNos: List<Int>, persist: Boolean): Map<Int, Slot> {
         val n = slotNos.size
@@ -85,51 +106,23 @@ object Store {
         val d = load(c)
         val (fulls, arch) = selection(d, n)
         val mem = memLoad(c)
-        val home = mem.optJSONObject("home") ?: JSONObject()
+        val order = currentOrder(d, mem)
+        val fullById = fulls.associateBy { it.optString("id") }
+        val fresh = fulls.filter { it.optString("id") !in order }.sortedByDescending { it.optLong("created") }
+        val ordered = fresh + order.mapNotNull { fullById[it] }
+        val archSlot = if (arch.isEmpty()) 0 else sorted.last()
+        val slots = sorted.filter { it != archSlot }
         val result = HashMap<Int, Slot>()
-        val taken = HashSet<Int>()
-        val pending = ArrayList<JSONObject>()
-        val pin = mem.optInt("archivePin", 0)
-        val archSlot = if (arch.isEmpty()) 0 else if (pin in sorted) pin else sorted.last()
-        if (archSlot != 0) {
-            taken.add(archSlot)
-            result[archSlot] = Slot(null, arch)
-        }
-        val fresh = ArrayList<JSONObject>()
-        for (l in fulls) {
-            val h = home.optInt(l.optString("id"), 0)
-            if (h != 0 && h in sorted && h !in taken) {
-                result[h] = Slot(l, emptyList())
-                taken.add(h)
-            } else if (h == 0) {
-                fresh.add(l)
-            } else {
-                pending.add(l)
-            }
-        }
-        // Lists whose home slot is not available right now take the first free slot, keeping their home.
-        for (l in pending) {
-            val free = sorted.firstOrNull { it !in taken } ?: break
-            result[free] = Slot(l, emptyList())
-            taken.add(free)
-        }
-        // A brand-new list goes to the first slot and pushes the others back until a gap is found.
-        val order = sorted.filter { it != archSlot }
-        for (l in fresh.sortedBy { it.optLong("created") }) {
-            var carry: JSONObject? = l
-            for (s in order) {
-                val cur = result[s]?.list
-                result[s] = Slot(carry, emptyList())
-                carry?.let { home.put(it.optString("id"), s) }
-                taken.add(s)
-                carry = cur
-                if (carry == null) break
-            }
-        }
+        ordered.forEachIndexed { i, l -> if (i < slots.size) result[slots[i]] = Slot(l, emptyList()) }
+        if (archSlot != 0) result[archSlot] = Slot(null, arch)
         if (persist) {
-            val ids = lists(d).map { it.optString("id") }.toSet()
-            home.keys().asSequence().toList().forEach { if (it !in ids) home.remove(it) }
-            mem.put("home", home)
+            val newOrder = JSONArray()
+            fresh.forEach { newOrder.put(it.optString("id")) }
+            order.forEach { newOrder.put(it) }
+            mem.put("order", newOrder)
+            mem.remove("home")
+            mem.remove("archive")
+            mem.remove("archivePin")
             memSave(c, mem)
         }
         return result
